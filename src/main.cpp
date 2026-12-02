@@ -725,6 +725,17 @@ int main(int argc, char* argv[]) {
                  source->name().c_str(), capture_format.sample_rate,
                  static_cast<unsigned>(capture_format.channels),
                  static_cast<unsigned>(capture_format.bit_depth));
+
+        DeviceSpec output;
+        std::string output_error;
+        const std::optional<std::string> looped = source->looped_sink();
+        if (looped && (!resolve_device_spec(opts.device, output, output_error) ||
+                       may_capture_own_playback(output, *looped))) {
+            log_line(LogLevel::WARN, LOG_TAG_AUDIO,
+                     "--input %s may capture what this player plays through -o %s, sending the "
+                     "server its own audio back -- loop back a sink that -o does not play to",
+                     opts.input.c_str(), opts.device.c_str());
+        }
     }
 
     // Loaded before the client, since its values must be in place before anything is published.
@@ -823,7 +834,8 @@ int main(int argc, char* argv[]) {
         sendspin::SourceRole& source_role = client.add_source(source_config);
         capture = std::make_unique<SourceCapture>(
             *source, capture_format,
-            [&source_role](const uint8_t* data, size_t len, int64_t capture_time_us) {
+            [&source_role, &sink](const uint8_t* data, size_t len, int64_t capture_time_us) {
+                sink->write(data, len, 0);
                 return source_role.write_audio(data, len, capture_time_us);
             });
         source_role.set_listener(capture.get());
